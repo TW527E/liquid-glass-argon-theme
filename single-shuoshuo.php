@@ -1,25 +1,20 @@
-<?php get_header(); ?>
+<?php
+/**
+ * Single shuoshuo entry template.
+ */
 
-<div class="page-information-card-container"></div>
+if (!defined('ABSPATH')) {
+	exit;
+}
 
-<?php get_sidebar(); ?>
+get_header();
 
-<div id="primary" class="content-area">
-	<main id="main" class="site-main" role="main">
-		<?php
-		while ( have_posts() ) :
-			the_post();
+while (have_posts()) :
+	the_post();
+	get_template_part('template-parts/shuoshuo-card');
+	if (comments_open() || get_comments_number() > 0) {
+		comments_template();
+	}
+endwhile;
 
-			get_template_part( 'template-parts/content', 'shuoshuo-details' );
-
-			if (get_option("argon_show_sharebtn") != 'false') {
-				get_template_part( 'template-parts/share' );
-			}
-
-			if (comments_open() || get_comments_number()) {
-				comments_template();
-			}
-		endwhile;
-		?>
-
-<?php get_footer(); ?>
+get_footer();

@@ -1,61 +1,35 @@
-<?php 
-/*
-Template Name: 留言板 (请打开页面的评论功能)
-*/
-?>
+<?php
+/**
+ * Template Name: Guestbook
+ */
 
-<?php get_header(); ?>
+if (!defined('ABSPATH')) {
+	exit;
+}
 
-<div class="page-information-card-container"></div>
+get_header();
 
-<?php get_sidebar(); ?>
+while (have_posts()) :
+	the_post();
+	$content = trim((string) get_the_content());
+	?>
+	<section class="lg-card lg-glass lg-glass--clear lg-banner-card" data-lg-refract>
+		<p class="lg-eyebrow"><?php esc_html_e('Guestbook', 'liquid-glass'); ?></p>
+		<h1 class="lg-banner-card__title"><?php the_title(); ?></h1>
+		<?php if ($content !== '') : ?>
+			<div class="lg-prose lg-banner-card__desc">
+				<?php the_content(); ?>
+			</div>
+		<?php endif; ?>
+		<?php if (!comments_open() && !get_comments_number()) : ?>
+			<p class="lg-banner-card__desc"><?php esc_html_e('The guestbook is closed to new messages.', 'liquid-glass'); ?></p>
+		<?php endif; ?>
+	</section>
 
-<div id="primary" class="content-area">
-	<main id="main" class="site-main" role="main">
-		<?php
-		while ( have_posts() ) :
-			the_post();
+	<?php
+	if (comments_open() || get_comments_number() > 0) {
+		comments_template();
+	}
+endwhile;
 
-			get_template_part( 'template-parts/content', 'page' );
-
-			if (get_option("argon_show_sharebtn") != 'false') {
-				get_template_part( 'template-parts/share' );
-			}
-
-			if (comments_open() || get_comments_number()) {
-				comments_template();
-			}
-
-		endwhile;
-		?>
-<style>
-#main article {
-	display: none !important;
-}
-#share_container {
-	display: none;
-}
-.comments-area .comments-title {
-	font-size: 0px;
-}
-.comments-area .comments-title:after {
-	content: '<?php _e("留言板", "argon"); ?>';
-	font-size: 20px;
-}
-.comments-area .comments-title i {
-	font-size: 20px;
-	margin-right: 10px;
-}
-.post-comment-title {
-	font-size: 0px;
-}
-.post-comment-title:after {
-	content: '<?php _e("发送留言", "argon"); ?>';
-	font-size: 20px;
-}
-.post-comment-title i {
-	font-size: 20px;
-	margin-right: 10px;
-}
-</style>
-<?php get_footer(); ?>
+get_footer();

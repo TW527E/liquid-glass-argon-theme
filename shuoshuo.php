@@ -1,47 +1,61 @@
-<?php 
-/*
-Template Name: 说说
-*/
-query_posts("post_type=shuoshuo&post_status=publish&posts_per_page=-1");
+<?php
+/**
+ * Template Name: Moments
+ */
+
+if (!defined('ABSPATH')) {
+	exit;
+}
+
+get_header();
+
+$paged = max(1, (int) get_query_var('paged'), (int) get_query_var('page'));
+$q     = new WP_Query(array(
+	'post_type'      => 'shuoshuo',
+	'post_status'    => 'publish',
+	'posts_per_page' => (int) get_option('posts_per_page', 10),
+	'paged'          => $paged,
+));
 ?>
 
-<?php get_header(); ?>
+<section class="lg-card lg-glass lg-glass--clear lg-banner-card" data-lg-refract>
+	<p class="lg-eyebrow"><?php esc_html_e('Moments', 'liquid-glass'); ?></p>
+	<h1 class="lg-banner-card__title"><?php the_title(); ?></h1>
+	<?php if (has_excerpt()) : ?>
+		<div class="lg-banner-card__desc"><?php the_excerpt(); ?></div>
+	<?php endif; ?>
+</section>
 
-<div class="page-information-card-container">
-	<div class="page-information-card card bg-gradient-secondary shadow-lg border-0">
-		<div class="card-body">
-			<h3 class="text-black"><?php _e('说说', 'argon');?></h3>
-			<?php if (the_archive_description() != ''){ ?>
-				<p class="text-black mt-3">
-					<?php the_archive_description(); ?>
-				</p>
-			<?php } ?>
-			<p class="text-black mt-3 mb-0 opacity-8">
-				<i class="fa fa-quote-left mr-1"></i>
-				<?php echo wp_count_posts('shuoshuo','') -> publish; ?> <?php _e('条说说', 'argon');?>
-			</p>
-		</div>
-	</div>
+<div class="lg-stream">
+	<?php if ($q->have_posts()) : ?>
+		<?php while ($q->have_posts()) : $q->the_post(); ?>
+			<?php get_template_part('template-parts/shuoshuo-card'); ?>
+		<?php endwhile; ?>
+		<?php
+		$links = paginate_links(array(
+			'total'     => $q->max_num_pages,
+			'current'   => $paged,
+			'type'      => 'array',
+			'prev_text' => '&larr; ' . esc_html__('Prev', 'liquid-glass'),
+			'next_text' => esc_html__('Next', 'liquid-glass') . ' &rarr;',
+		));
+		if (is_array($links) && count($links) > 0) {
+			echo '<nav class="lg-pagination" aria-label="' . esc_attr__('Pagination', 'liquid-glass') . '">';
+			foreach ($links as $link) {
+				echo str_replace('page-numbers', 'lg-pill lg-glass page-numbers', $link); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			}
+			echo '</nav>';
+		}
+		wp_reset_postdata();
+		?>
+	<?php else : ?>
+		<section class="lg-card lg-glass lg-empty" data-lg-refract>
+			<h2><?php esc_html_e('No Moments yet', 'liquid-glass'); ?></h2>
+			<p><?php esc_html_e('Check back later for updates.', 'liquid-glass'); ?></p>
+			<?php liquid_glass_empty_create_link('shuoshuo'); ?>
+		</section>
+	<?php endif; ?>
 </div>
 
-<?php get_sidebar(); ?>
-
-<div id="primary" class="content-area">
-	<main id="main" class="site-main" role="main">
-	<?php if ( have_posts() ) : ?>
-		<?php
-			while ( have_posts() ) :
-				the_post();
-				get_template_part( 'template-parts/content', 'shuoshuo' );
-			endwhile;
-		?>
-		<?php
-			echo get_argon_formatted_paginate_links_for_all_platforms();
-		?>
-		<?php
-	else :
-		get_template_part( 'template-parts/content', 'none-tag' );
-	endif;
-	?>
-
-<?php get_footer(); ?>
+<?php
+get_footer();

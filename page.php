@@ -1,26 +1,47 @@
-<?php get_header(); ?>
+<?php
+/**
+ * Standard WordPress page template.
+ */
 
-<div class="page-information-card-container"></div>
+if (!defined('ABSPATH')) {
+	exit;
+}
 
-<?php get_sidebar(); ?>
+get_header();
 
-<div id="primary" class="content-area">
-	<main id="main" class="site-main" role="main">
-		<?php
-		while ( have_posts() ) :
-			the_post();
+while (have_posts()) :
+	the_post();
+	$cover_url = liquid_glass_post_thumbnail_url(get_the_ID());
+	?>
 
-			get_template_part( 'template-parts/content', 'page' );
+	<article id="post-<?php the_ID(); ?>" <?php post_class('lg-card lg-glass lg-article'); ?> data-lg-refract>
+		<?php if ($cover_url !== '') : ?>
+			<figure class="lg-article__cover-wrap">
+				<img class="lg-article__cover" src="<?php echo esc_url($cover_url); ?>" alt="<?php echo esc_attr(get_the_title()); ?>" />
+			</figure>
+		<?php endif; ?>
 
-			if (get_option("argon_show_sharebtn") != 'false') {
-				get_template_part( 'template-parts/share' );
-			}
+		<header class="lg-article__header">
+			<h1 class="lg-article__title"><?php the_title(); ?></h1>
+		</header>
 
-			if (comments_open() || get_comments_number()) {
-				comments_template();
-			}
+		<div class="lg-prose" data-lg-prose>
+			<?php
+			the_content();
+			wp_link_pages(array(
+				'before'      => '<nav class="lg-page-links" aria-label="' . esc_attr__('Pages', 'liquid-glass') . '">',
+				'after'       => '</nav>',
+				'link_before' => '<span class="lg-pill lg-glass">',
+				'link_after'  => '</span>',
+			));
+			?>
+		</div>
+	</article>
 
-		endwhile;
-		?>
+	<?php
+	if (comments_open() || get_comments_number() > 0) {
+		comments_template();
+	}
+endwhile;
 
-<?php get_footer(); ?>
+get_footer();

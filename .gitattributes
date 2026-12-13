@@ -1,2 +1,15 @@
 *.css linguist-language=php
 *.scss linguist-language=php
+
+.agents export-ignore
+.github export-ignore
+.gitignore export-ignore
+.gitattributes export-ignore
+docker-compose.yml export-ignore
+orca.yaml export-ignore
+package.json export-ignore
+pnpm-lock.yaml export-ignore
+pnpm-workspace.yaml export-ignore
+tsconfig.json export-ignore
+vite.config.ts export-ignore
+src export-ignore

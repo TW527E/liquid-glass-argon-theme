@@ -1,110 +1,186 @@
-<?php get_header(); ?>
+<?php
+/**
+ * Single post template: editorial article glass card, stats, unified Share & Support trigger,
+ * related posts, adjacent navigation, and comments.
+ */
 
-<div class="page-information-card-container"></div>
+if (!defined('ABSPATH')) {
+	exit;
+}
 
-<?php get_sidebar(); ?>
+get_header();
 
-<div id="primary" class="content-area">
-	<main id="main" class="site-main" role="main">
-		<?php
-		while ( have_posts() ) :
-			the_post();
+while (have_posts()) :
+	the_post();
+	$post_id    = get_the_ID();
+	$cover_url  = liquid_glass_post_thumbnail_url($post_id);
+	$categories = get_the_category($post_id);
+	$tags       = get_the_tags($post_id);
+	$views      = liquid_glass_post_views($post_id);
+	$words      = liquid_glass_word_count($post_id);
+	$read_mins  = liquid_glass_reading_time($post_id);
+	$show_rt    = lg_opt('show_readingtime', 'true') === 'true'
+		&& get_post_meta($post_id, 'argon_hide_readingtime', true) !== 'true'
+		&& !has_shortcode((string) get_post_field('post_content', $post_id), 'hide_reading_time');
 
-			get_template_part( 'template-parts/content', 'single' );
+	$outdated_setting = (string) get_post_meta($post_id, 'argon_show_post_outdated_info', true);
+	$days_since_mod   = (int) floor((time() - (int) get_the_modified_time('U')) / DAY_IN_SECONDS);
+	$show_outdated    = ($outdated_setting === 'always') || ($outdated_setting !== 'never' && $days_since_mod >= 365);
+	$after_note       = trim((string) get_post_meta($post_id, 'argon_after_post', true));
+	$related          = liquid_glass_related_posts($post_id, 3);
+	?>
 
-			if (get_option("argon_show_sharebtn") != 'false') {
-				get_template_part( 'template-parts/share' );
-			}
+	<article id="post-<?php the_ID(); ?>" <?php post_class('lg-card lg-glass lg-article'); ?> data-lg-refract>
+		<?php if ($cover_url !== '') : ?>
+			<figure class="lg-article__cover-wrap">
+				<img class="lg-article__cover" src="<?php echo esc_url($cover_url); ?>" alt="<?php echo esc_attr(get_the_title()); ?>" />
+			</figure>
+		<?php endif; ?>
 
-			if (comments_open() || get_comments_number()) {
-				comments_template();
-			}
-
-			if ( is_singular( 'post' ) ) {
-				if (get_previous_post() || get_next_post()){
-					echo '<div class="post-navigation card shadow-sm">';
-					if (get_previous_post()){ 
-						previous_post_link('<div class="post-navigation-item post-navigation-pre"><span class="page-navigation-extra-text"><i class="fa fa-arrow-circle-o-left" aria-hidden="true"></i>' . __("上一篇", 'argon') . '</span>%link</div>' , '%title');
-					}else{
-						echo '<div class="post-navigation-item post-navigation-pre"></div>';
-					}
-					if (get_next_post()){
-						next_post_link('<div class="post-navigation-item post-navigation-next"><span class="page-navigation-extra-text">' . __("下一篇", 'argon') . ' <i class="fa fa-arrow-circle-o-right" aria-hidden="true"></i></span>%link</div>' , '%title');
-					}else{
-						echo '<div class="post-navigation-item post-navigation-next"></div>';
-					}
-					echo '</div>';
-				}
-			}
-
-			$relatedPosts = get_option('argon_related_post', 'disabled');
-			if ($relatedPosts != "disabled"){
-				global $post;
-				$cat_array = array();
-				if (strpos($relatedPosts, 'category') !== false){
-					$cats = get_the_category($post -> ID);
-					if ($cats){
-						foreach($cats as $key1 => $cat) {
-							$cat_array[$key1] = $cat -> slug;
+		<header class="lg-article__header">
+			<?php if (!empty($categories)) : ?>
+				<div class="lg-article__cats">
+					<?php foreach ($categories as $cat) :
+						if ((int) $cat->term_id === (int) get_option('default_category')) {
+							continue;
 						}
-					}
-				}
-				$tag_array = array();
-				if (strpos($relatedPosts, 'tag') !== false){
-					$tags = get_the_tags($post -> ID);
-					if ($tags){
-						foreach($tags as $key2 => $tag) {
-							$tag_array[$key2] = $tag -> slug;
-						}
-					}
-				}	
-				$query = new WP_Query(array(
-					'posts_per_page' => get_option('argon_related_post_limit' , '10'),
-					'order' => get_option('argon_related_post_sort_order', 'DESC'),
-					'orderby' => get_option('argon_related_post_sort_orderby', 'date'),
-					'meta_key' => 'views',
-					'post__not_in' => array($post -> ID),
-					'tax_query' => array(
-						'relation' => 'OR',
-						array(
-							'taxonomy' => 'category',
-							'field' => 'slug',
-							'terms' => $cat_array,
-							'include_children' => false
-						),
-						array(
-							'taxonomy' => 'post_tag',
-							'field' => 'slug',
-							'terms' => $tag_array,
-						)
-					)
-				));
-				if ($query -> have_posts()) {
-					echo '<div class="related-posts card shadow-sm">
-                    <h2 class="post-comment-title" style="margin-top: 1.2rem;margin-left: 1.5rem;margin-right: 1.5rem;">
-                    <i class="fa fa-book"></i>
-			        <span>' . __("推荐文章", 'argon') . '</span>
-		            </h2>
-		            <div style="overflow-x: auto;padding: 1.5rem;padding-top: 0.8rem;padding-bottom: 0.8rem;}">';
-					while ($query -> have_posts()) {
-						$query -> the_post();
-						$hasThumbnail = argon_has_post_thumbnail(get_the_ID());
-						echo '<a class="related-post-card" href="' . get_the_permalink() . '">';
-						echo '<div class="related-post-card-container' . ($hasThumbnail ? ' has-thumbnail' : '') . '">
-							<div class="related-post-title clamp" clamp-line="3">' . get_the_title() . '</div>
-							<i class="related-post-arrow fa fa-chevron-right" aria-hidden="true"></i>
-							</div>';
-						if ($hasThumbnail){
-							echo '<img class="related-post-thumbnail lazyload" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAABBJREFUeNpi+P//PwNAgAEACPwC/tuiTRYAAAAASUVORK5CYII=" data-original="' .  argon_get_post_thumbnail(get_the_ID()) . '"/>';
-						}
-						echo '</a>';
-					}
-					echo '</div></div>';
-					wp_reset_query();
-				}
-			}
+						?>
+						<a class="lg-badge lg-badge--accent" href="<?php echo esc_url(get_category_link($cat->term_id)); ?>" data-lg-cursor="highlight" data-lg-cursor-magnet="0">
+							<?php echo esc_html($cat->name); ?>
+						</a>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
 
-		endwhile;
+			<h1 class="lg-article__title"><?php the_title(); ?></h1>
+
+			<div class="lg-meta">
+				<span class="lg-meta__item">
+					<?php echo liquid_glass_icon('calendar'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+					<time datetime="<?php echo esc_attr(get_the_date(DATE_W3C)); ?>"><?php echo esc_html(get_the_date()); ?></time>
+				</span>
+
+				<?php if (get_the_modified_date('Y-m-d') !== get_the_date('Y-m-d')) : ?>
+					<span class="lg-meta__item">
+						<span><?php echo esc_html(sprintf(__('Updated %s', 'liquid-glass'), get_the_modified_date())); ?></span>
+					</span>
+				<?php endif; ?>
+
+				<?php if ($views > 0) : ?>
+					<span class="lg-meta__item">
+						<?php echo liquid_glass_icon('eye'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<span><?php echo esc_html(number_format_i18n($views)); ?></span>
+					</span>
+				<?php endif; ?>
+
+				<?php if ($show_rt) : ?>
+					<?php if ($words > 0) : ?>
+						<span class="lg-meta__item">
+							<?php echo liquid_glass_icon('file-text'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+							<span><?php echo esc_html(sprintf(__('%s words', 'liquid-glass'), number_format_i18n($words))); ?></span>
+						</span>
+					<?php endif; ?>
+					<span class="lg-meta__item">
+						<?php echo liquid_glass_icon('clock'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<span><?php echo esc_html(sprintf(_n('%d min read', '%d min read', $read_mins, 'liquid-glass'), $read_mins)); ?></span>
+					</span>
+				<?php endif; ?>
+
+				<?php if (comments_open() || get_comments_number() > 0) : ?>
+					<a class="lg-meta__link" href="#comments" data-lg-cursor="highlight" data-lg-cursor-magnet="0">
+						<?php echo liquid_glass_icon('comment'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+						<span><?php echo esc_html((string) get_comments_number()); ?></span>
+					</a>
+				<?php endif; ?>
+			</div>
+		</header>
+
+		<?php if ($show_outdated) : ?>
+			<div class="lg-sc-callout lg-sc-color--warning" role="note">
+				<div class="lg-sc-callout__title"><?php esc_html_e('Older article', 'liquid-glass'); ?></div>
+				<div class="lg-sc-callout__body">
+					<?php
+					/* translators: %d: days since last update */
+					echo esc_html(sprintf(__('Last updated %d days ago. Some details or links may have changed since publication.', 'liquid-glass'), max(1, $days_since_mod)));
+					?>
+				</div>
+			</div>
+		<?php endif; ?>
+
+		<div class="lg-prose" data-lg-prose>
+			<?php
+			the_content();
+			wp_link_pages(array(
+				'before'      => '<nav class="lg-page-links" aria-label="' . esc_attr__('Post pages', 'liquid-glass') . '">',
+				'after'       => '</nav>',
+				'link_before' => '<span class="lg-pill lg-glass">',
+				'link_after'  => '</span>',
+			));
+			?>
+		</div>
+
+		<?php if ($after_note !== '') : ?>
+			<aside class="lg-article__after">
+				<?php echo wp_kses_post($after_note); ?>
+			</aside>
+		<?php endif; ?>
+
+		<footer class="lg-article__footer">
+			<div class="lg-tags">
+				<?php if (is_array($tags) && count($tags) > 0) : ?>
+					<?php foreach ($tags as $tag) : ?>
+						<a class="lg-tag" href="<?php echo esc_url(get_tag_link($tag->term_id)); ?>" data-lg-cursor="highlight" data-lg-cursor-magnet="0">#<?php echo esc_html($tag->name); ?></a>
+					<?php endforeach; ?>
+				<?php endif; ?>
+			</div>
+			<button type="button" class="lg-pill lg-article__share-btn" data-share-open popovertarget="lg-share" aria-haspopup="menu" aria-controls="lg-share" aria-expanded="false" data-lg-cursor="highlight">
+				<?php echo liquid_glass_icon('share'); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+				<span><?php esc_html_e('Share & Support', 'liquid-glass'); ?></span>
+			</button>
+		</footer>
+	</article>
+
+	<?php if (!empty($related)) : ?>
+		<section class="lg-related" aria-label="<?php esc_attr_e('Related articles', 'liquid-glass'); ?>">
+			<h2 class="lg-section-label"><?php esc_html_e('Related articles', 'liquid-glass'); ?></h2>
+			<div class="lg-related__grid">
+				<?php foreach ($related as $rel) : ?>
+					<a class="lg-tile lg-glass lg-related__item" href="<?php echo esc_url(get_permalink($rel)); ?>" data-lg-cursor="lift">
+						<time class="lg-related__date" datetime="<?php echo esc_attr(get_the_date(DATE_W3C, $rel)); ?>">
+							<?php echo esc_html(get_the_date('', $rel)); ?>
+						</time>
+						<strong class="lg-related__title"><?php echo esc_html(get_the_title($rel)); ?></strong>
+					</a>
+				<?php endforeach; ?>
+			</div>
+		</section>
+	<?php endif; ?>
+
+	<?php
+	$prev_post = get_previous_post();
+	$next_post = get_next_post();
+	if ($prev_post || $next_post) :
 		?>
+		<nav class="lg-post-nav" aria-label="<?php esc_attr_e('Adjacent posts', 'liquid-glass'); ?>">
+			<?php if ($prev_post) : ?>
+				<a class="lg-tile lg-glass lg-post-nav__item" href="<?php echo esc_url(get_permalink($prev_post)); ?>" rel="prev" data-lg-cursor="lift">
+					<span class="lg-post-nav__label">&larr; <?php esc_html_e('Previous', 'liquid-glass'); ?></span>
+					<strong class="lg-post-nav__title"><?php echo esc_html(get_the_title($prev_post)); ?></strong>
+				</a>
+			<?php endif; ?>
+			<?php if ($next_post) : ?>
+				<a class="lg-tile lg-glass lg-post-nav__item lg-post-nav__item--next" href="<?php echo esc_url(get_permalink($next_post)); ?>" rel="next" data-lg-cursor="lift">
+					<span class="lg-post-nav__label"><?php esc_html_e('Next', 'liquid-glass'); ?> &rarr;</span>
+					<strong class="lg-post-nav__title"><?php echo esc_html(get_the_title($next_post)); ?></strong>
+				</a>
+			<?php endif; ?>
+		</nav>
+	<?php endif; ?>
 
-<?php get_footer(); ?>
+	<?php
+	if (comments_open() || get_comments_number() > 0) {
+		comments_template();
+	}
+endwhile;
+
+get_footer();
