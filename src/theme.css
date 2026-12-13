@@ -1648,6 +1648,10 @@ body.admin-bar .lg-reading__rail .lg-toc {
 }
 
 .lg-comment-form__field label {
+  /* Hug the text: the pointer snaps to the label's box, which would otherwise span the row. */
+  justify-self: start;
+  align-self: start;
+  width: fit-content;
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text-2);
