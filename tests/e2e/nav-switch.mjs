@@ -1,128 +1,130 @@
+#!/usr/bin/env node
+// Same-document navigation (src/router.ts): the theme's own links swap the page without
+// unloading the document, so the browser never paints its own background in between.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { BASE_URL } from "./lib/playwright.mjs";
+import { execFileSync } from "node:child_process";
+import { getChromium, BASE_URL, waitForTheme } from "./lib/playwright.mjs";
 
-// Attach to the tab, not directly to the page. A page debugger disables Chromium prerendering.
-const profile = mkdtempSync(join(tmpdir(), "lg-nav-"));
-const browser = spawn(process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", [
-  "--headless", "--no-sandbox", "--no-first-run", "--disable-dev-shm-usage",
-  "--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=vulkan", "--enable-features=Vulkan",
-  "--remote-debugging-port=0", "--user-data-dir=" + profile, "--window-size=1280,900", "about:blank",
-]);
-const timeout = setTimeout(() => browser.kill(), 30_000);
+const views = (id) => {
+  try {
+    return Number(execFileSync("docker", ["compose", "--profile", "cli", "run", "--rm", "-T", "wpcli", "post", "meta", "get", String(id), "views"], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim() || 0);
+  } catch {
+    return null;
+  }
+};
+
+const chromium = await getChromium();
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+  args: ["--no-sandbox", "--disable-dev-shm-usage", "--enable-gpu", "--ignore-gpu-blocklist", "--use-angle=vulkan", "--enable-features=Vulkan"],
+});
 try {
-  const endpoint = await new Promise((resolve, reject) => {
-    browser.once("error", reject);
-    browser.once("exit", () => reject(new Error("Chromium stopped during launch")));
-    browser.stderr.on("data", (chunk) => {
-      const match = String(chunk).match(/DevTools listening on (ws:\/\/\S+)/);
-      if (match) resolve(match[1]);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await waitForTheme(page);
+  await page.evaluate(() => {
+    window.__sameDocument = true;
+    window.__transitions = 0;
+    const start = document.startViewTransition?.bind(document);
+    if (start) document.startViewTransition = (cb) => { window.__transitions++; return start(cb); };
+  });
+  const bgBefore = await page.evaluate(() => document.querySelector(".lg-bg__img").currentSrc);
+
+  // A nav link: the page id comes from the menu, so the view count can be checked.
+  const link = page.locator(".lg-nav a").nth(1);
+  const href = await link.getAttribute("href");
+  const pageId = Number(new URL(href).searchParams.get("page_id")) || null;
+  const before = pageId ? views(pageId) : null;
+  await link.click();
+  await page.waitForURL(href);
+  await page.waitForFunction(() => !document.documentElement.classList.contains("lg-navigating"));
+
+  const after = await page.evaluate(() => ({
+    same: window.__sameDocument === true,
+    transitions: window.__transitions,
+    title: document.title,
+    current: document.querySelector(".lg-nav .current-menu-item a")?.href,
+    bg: document.querySelector(".lg-bg__img").currentSrc,
+    bgCount: document.querySelectorAll(".lg-bg__img").length,
+    focus: document.activeElement?.id,
+  }));
+  assert.ok(after.same, "The document was reloaded instead of swapped");
+  assert.equal(after.transitions, 1, "No view transition for the swap");
+  assert.equal(after.current, href, "Nav highlight did not follow the page");
+  assert.equal(after.bg, bgBefore, "Wallpaper changed during the swap");
+  assert.equal(after.bgCount, 1);
+  assert.equal(after.focus, "main", "Focus did not move to the new content");
+  assert.notEqual(after.title, "", "Title not updated");
+  // Screen-reader-only text stays out of sight in the swapped page.
+  const leaked = await page.evaluate(() => [...document.querySelectorAll(".lg-sr-only")]
+    .filter((el) => el.getBoundingClientRect().width > 1).map((el) => el.textContent.trim()));
+  assert.deepEqual(leaked, [], "Visually hidden text is showing");
+
+  // The swapped page's glass is live and ready.
+  await page.waitForFunction(() => {
+    const layers = [...document.querySelectorAll(".lg-refract--composite")].filter((l) => {
+      const r = l.parentElement.getBoundingClientRect();
+      return r.height && r.top < innerHeight && r.bottom > 0;
     });
-  });
-  const socket = new WebSocket(endpoint);
-  await once(socket, "open");
-  let id = 0, page, prerender;
-  const pending = new Map();
-  const send = (sessionId, method, params = {}) => new Promise((resolve, reject) => {
-    pending.set(++id, { resolve, reject });
-    socket.send(JSON.stringify({ id, sessionId, method, params }));
-  });
-  const evaluate = async (target, expression) => {
-    const response = await send(target, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    assert.ok(!response.exceptionDetails, response.exceptionDetails?.exception?.description);
-    return response.result.value;
-  };
-  const ready = Promise.withResolvers();
-  const loaded = Promise.withResolvers();
-  socket.onmessage = ({ data }) => {
-    const { id, method, params, result, error } = JSON.parse(data);
-    if (id) {
-      if (error) pending.get(id).reject(new Error(error.message));
-      else pending.get(id).resolve(result);
-      pending.delete(id);
-    } else if (method === "Target.attachedToTarget" && params.targetInfo.type === "page") {
-      if (params.targetInfo.subtype === "prerender") prerender = params.sessionId;
-      else page = params.sessionId;
-    } else if (method === "Page.domContentEventFired") {
-      loaded.resolve();
-    } else if (method === "Preload.prerenderStatusUpdated") {
-      if (params.status === "Ready") ready.resolve(params.key.url);
-      if (params.status === "Failure") ready.reject(new Error(params.prerenderStatus));
-    }
-  };
-  const { targetInfos } = await send(undefined, "Target.getTargets", { filter: [{ type: "tab" }] });
-  const { sessionId } = await send(undefined, "Target.attachToTarget", { targetId: targetInfos[0].targetId, flatten: true });
-  await send(sessionId, "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-  await send(page, "Preload.enable");
-  await send(page, "Page.enable");
-  await send(page, "Page.navigate", { url: BASE_URL });
-  await loaded.promise;
-  const { href, x, y } = await evaluate(page, `(async () => {
-    await document.fonts.ready;
-    if (getComputedStyle(document.querySelector(".lg-bg")).viewTransitionName !== "none") {
-      throw new Error("A separate wallpaper snapshot obscures the page");
-    }
-    const link = [...document.querySelectorAll('.lg-nav a')].find(a => a.origin === location.origin && a.href !== location.href);
-    const rect = link.getBoundingClientRect();
-    return {href: link.href, x: rect.x + rect.width/2, y: rect.y + rect.height/2};
-  })()`);
-  await send(page, "Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-  assert.equal(await ready.promise, href);
-  const pre = await evaluate(prerender, `(() => {
-    window.transitionFrames = new Promise(resolve => addEventListener("pagereveal", async e => {
-      if (!e.viewTransition) return resolve([]);
-      await e.viewTransition.ready;
-      const frames = [];
-      const tick = () => {
-        const layers = [...document.querySelectorAll('.lg-refract--composite')].filter(layer => {
-          const r = layer.parentElement.getBoundingClientRect();
-          return r.height && r.top < innerHeight && r.bottom > 0;
-        });
-        const opacity = Number(getComputedStyle(document.documentElement, '::view-transition-new(root)').opacity);
-        const glass = layers.length && layers.every(layer => layer.parentElement.hasAttribute("data-refract-ready")
-          && [...layer.querySelectorAll("img")].every(img => img.complete && img.naturalWidth));
-        frames.push({opacity, glass, background: getComputedStyle(document.querySelector(".lg-bg__img")).opacity});
-        if (opacity < 1) requestAnimationFrame(tick);
-        else resolve(e.viewTransition.finished.then(() => frames));
-      };
-      tick();
-    }));
-    return document.prerendering;
-  })()`);
-  assert.equal(pre, true);
-  for (const type of ["mousePressed", "mouseReleased"]) {
-    await send(page, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-  }
-  const frames = await evaluate(prerender, "transitionFrames");
-  const activation = await evaluate(prerender, 'performance.getEntriesByType("navigation")[0].activationStart');
-  assert.ok(activation > 0);
-  assert.ok(frames.some(f => f.opacity > 0 && f.opacity < 1), "No cross-document fade");
-  assert.ok(frames.every(f => !f.opacity || (f.glass && f.background === "1")), JSON.stringify(frames));
-  // Standalone Chromium can report (hover: none) despite dispatching actual mouse events.
-  const point = await evaluate(prerender, `(() => {
-    const r = document.querySelector(".lg-profile__avatar").getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  })()`);
-  await send(prerender, "Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
-  const angle = await evaluate(prerender, `(async () => {
-    const avatar = document.querySelector(".lg-profile__avatar");
+    return layers.length > 0 && layers.every((l) => l.parentElement.hasAttribute("data-refract-ready"));
+  }, undefined, { timeout: 5000 });
+  // Old page's glass was released: every tracked surface is in the document.
+  assert.ok(await page.evaluate(() => [...document.querySelectorAll("[data-lg-path]")].every((el) => el.isConnected)));
+
+  // Page features were bound again: the avatar still tilts under the pointer.
+  const avatar = page.locator(".lg-profile__avatar");
+  await avatar.hover();
+  const angle = await avatar.evaluate(async (el) => {
     await new Promise(requestAnimationFrame);
-    await Promise.all(avatar.getAnimations().map(animation => animation.finished));
-    const m = new DOMMatrix(getComputedStyle(avatar).transform);
+    await Promise.all(el.getAnimations().map((a) => a.finished));
+    const m = new DOMMatrix(getComputedStyle(el).transform);
     return Math.round(Math.atan2(m.b, m.a) * 180 / Math.PI);
-  })()`);
-  assert.equal(angle, -6, "Avatar did not tilt after prerender activation");
-  console.log("nav-switch: prerender, view transition and glass OK", { href, activation, frames: frames.length });
-  socket.close();
-} finally {
-  clearTimeout(timeout);
-  if (browser.exitCode === null && !browser.signalCode) {
-    browser.kill();
-    await once(browser, "exit");
+  });
+  assert.equal(angle, -6, "Avatar did not tilt after the swap");
+
+  if (pageId && before !== null) {
+    const counted = views(pageId);
+    assert.equal(counted, before + 1, "The visit was not counted exactly once");
   }
-  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+
+  // Back restores the previous page and its scroll position, still without a reload.
+  await page.goBack();
+  await page.waitForURL(BASE_URL + "/");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("lg-navigating"));
+  const target = page.locator(".lg-post-card__title a").last();
+  await target.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  const scrolled = await page.evaluate(() => scrollY);
+  assert.ok(scrolled > 100, "The test link should be below the fold");
+  await target.click();
+  await page.waitForFunction(() => !document.documentElement.classList.contains("lg-navigating") && /[?&]p=/.test(location.search));
+  assert.equal(await page.evaluate(() => scrollY), 0, "A new page should start at the top");
+  await page.goBack();
+  await page.waitForURL(BASE_URL + "/");
+  await page.waitForFunction(() => !document.documentElement.classList.contains("lg-navigating"));
+  const restored = await page.evaluate(() => ({ y: scrollY, same: window.__sameDocument === true }));
+  assert.ok(restored.same, "Back reloaded the document");
+  // The hero subtitle retypes on every visit, so the content above can be a line shorter.
+  assert.ok(Math.abs(restored.y - scrolled) < 40, `Scroll not restored: ${restored.y} vs ${scrolled}`);
+
+  // Admin, feeds and other sites are left to the browser.
+  const routable = await page.evaluate(() => {
+    const a = document.createElement("a");
+    a.href = "/wp-login.php";
+    document.querySelector("main").append(a);
+    let prevented = null;
+    document.addEventListener("click", (e) => { prevented = e.defaultPrevented; e.preventDefault(); }, { once: true });
+    a.click();
+    a.remove();
+    return prevented;
+  });
+  assert.equal(routable, false, "The router intercepted wp-login.php");
+
+  assert.deepEqual(errors, []);
+  console.log("nav-switch: same-document swap, transition, glass, views, history OK", { href, title: after.title });
+} finally {
+  await browser.close();
 }

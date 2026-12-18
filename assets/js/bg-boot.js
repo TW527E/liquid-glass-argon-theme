@@ -153,6 +153,8 @@
 	if (current) {
 		var html = document.documentElement;
 		var bootAt = Date.now();
+		// The wallpaper's colour, before the first paint: no flash of the browser's own base colour.
+		if (/^#[0-9a-f]{6}$/i.test(current.avg || '')) html.style.backgroundColor = current.avg;
 		setSrc(current.src);
 		// Assume cache-hit until proven slow: no opacity transition during the first paint window.
 		if (!instant) html.classList.add('lg-bg-instant');

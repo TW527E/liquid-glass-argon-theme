@@ -15,6 +15,8 @@ export interface BgImage {
   link?: string;
   persist?: boolean;
   remote?: boolean;
+  /** Average colour, painted on <html> before the image so a navigation never flashes the browser's base colour. */
+  avg?: string;
 }
 
 interface BgBoot {
@@ -131,6 +133,29 @@ function toneFromBrightness(b: number | null): "light" | "dark" | undefined {
   return b < 0.42 ? "dark" : "light";
 }
 
+/** The image's average colour as #rrggbb, or null when it cannot be read (e.g. a tainted canvas). */
+function averageColor(img: HTMLImageElement): string | null {
+  if (!img.naturalWidth || !img.naturalHeight) return null;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return "#" + [r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return null;
+  }
+}
+
+/** Paint the wallpaper's colour under everything and remember it for the next page. */
+function withColor(item: BgImage, img: HTMLImageElement): BgImage {
+  const avg = averageColor(img) ?? item.avg;
+  if (avg) document.documentElement.style.backgroundColor = avg;
+  return avg && avg !== item.avg ? { ...item, avg } : item;
+}
+
 function applyRemoteTone(item: BgImage, img: HTMLImageElement): BgImage {
   if (!item.remote || item.tone) return item;
   const tone = toneFromBrightness(sampleBrightness(img));
@@ -183,7 +208,7 @@ export function initBackground(signal: AbortSignal): (() => void) | null {
   };
 
   const persistLoaded = (item: BgImage): BgImage => {
-    const withTone = item.remote ? applyRemoteTone(item, img) : item;
+    const withTone = withColor(item.remote ? applyRemoteTone(item, img) : item, img);
     current = withTone;
     boot.current = withTone;
     boot.save(withTone);
@@ -274,8 +299,8 @@ export function initBackground(signal: AbortSignal): (() => void) | null {
 
   const finishBootPaint = (item: BgImage | null): void => {
     if (!item || item.remote) return;
-    const toned = applyRemoteTone(item, img);
-    if (toned.tone && toned.tone !== item.tone) persistLoaded(toned);
+    const toned = withColor(applyRemoteTone(item, img), img);
+    if (toned !== item) persistLoaded(toned);
   };
 
   if (restored && img.getAttribute("src") && img.complete && img.naturalWidth > 0) {

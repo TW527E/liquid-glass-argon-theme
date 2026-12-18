@@ -1,6 +1,6 @@
 <?php
 /**
- * Asset enqueuing, Speculation Rules, inline theme tokens, and .lg-bg background output.
+ * Asset enqueuing, inline theme tokens, and .lg-bg background output.
  */
 
 if (!defined('ABSPATH')) {
@@ -136,27 +136,6 @@ function liquid_glass_head_inline_script(): void {
 }
 add_action('wp_head', 'liquid_glass_head_inline_script', 5);
 
-function liquid_glass_render_speculation_rules(): void {
-	if (is_admin() || is_user_logged_in()) {
-		return;
-	}
-	$rules = array(
-		'prerender' => array(
-			array(
-				'where' => array(
-					'and' => array(
-						array('href_matches' => '/*'),
-						array('not' => array('href_matches' => '/wp-admin/*')),
-						array('not' => array('href_matches' => '/wp-login.php*')),
-						array('not' => array('href_matches' => '/*\\?*(^|&)action=logout*')),
-						array('not' => array('selector_matches' => '[download], [rel~="nofollow"], .no-prerender')),
-					),
-				),
-				'eagerness' => 'moderate',
-			),
-		),
-	);
-	echo '<script type="speculationrules">' . wp_json_encode($rules, JSON_UNESCAPED_SLASHES) . "</script>\n";
-}
-add_action('wp_head', 'liquid_glass_render_speculation_rules', 30);
+// No Speculation Rules: the same-document router (src/router.ts) loads the theme's own
+// pages itself, so a prerender of them would never be used.
 

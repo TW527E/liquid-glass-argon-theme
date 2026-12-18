@@ -65,6 +65,7 @@
     --inner-hover: rgb(255 255 255 / 0.14);
     --hairline: rgb(255 255 255 / 0.12);
     --code-bg: rgb(0 0 0 / 0.3);
+    --lg-canvas: #1d1c23;
   }
 }
 
@@ -74,6 +75,7 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --lg-canvas: #1d1c23;
   --text: #f5f2ee;
   --text-2: rgb(245 242 238 / 0.84);
   --text-3: rgb(245 242 238 / 0.72);
@@ -98,6 +100,9 @@
 }
 
 html {
+  /* Under the wallpaper. The boot script replaces it with the wallpaper's own average colour,
+     so a frame painted before the image decodes never shows the browser's white or black. */
+  background-color: var(--lg-canvas, #c8c3cd);
   min-height: 100%;
   scroll-behavior: smooth;
   -webkit-text-size-adjust: 100%;
@@ -119,8 +124,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-img:not(.lg-bg__img):not(.lg-frost__img):not(.lg-frost__still),
-video {
+/* Zero specificity: a component's own width/height (covers, avatars) must win over this reset. */
+:where(img:not(.lg-bg__img):not(.lg-frost__img):not(.lg-frost__still), video) {
   max-width: 100%;
   height: auto;
 }
@@ -133,6 +138,11 @@ a {
 
 a:hover {
   text-decoration: underline;
+}
+
+/* Wraps what a same-document navigation replaces; it adds no box of its own. */
+.lg-page {
+  display: contents;
 }
 
 .lg-sr-only,
@@ -1027,6 +1037,7 @@ body.admin-bar .lg-reading__rail .lg-toc {
 }
 
 .lg-post-card__cover-link {
+  position: relative;
   display: block;
   margin: -6px -6px 4px;
   border-radius: 20px;
@@ -1035,7 +1046,12 @@ body.admin-bar .lg-reading__rail .lg-toc {
   background: var(--inner);
 }
 
+/* Fill the link's aspect-ratio box. A percentage height does not resolve against it, so an
+   in-flow image would keep its own ratio and show only its top band, unlike the centered
+   crop on the article page. */
 .lg-post-card__cover {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -2057,21 +2073,12 @@ html.is-bg-view .lg-bg__scrim {
   display: none;
 }
 
-/* Keep the wallpaper in the root snapshot. A separate group paints over the entire page. */
-.lg-brand { view-transition-name: lg-brand; }
-.lg-nav { view-transition-name: lg-nav; }
-.lg-toolbar { view-transition-name: lg-toolbar; }
-#wpadminbar { view-transition-name: lg-admin; }
-
-@media (min-width: 960px) {
-  .lg-sidebar { view-transition-name: lg-sidebar; }
-
-  ::view-transition-old(lg-sidebar),
-  ::view-transition-new(lg-sidebar) {
-    object-fit: none;
-    object-position: top left;
-  }
-}
+/* Keep the wallpaper in the root snapshot. A separate group paints over the entire page.
+   The header stays in the root snapshot too: it is identical on both pages, so the cross-fade
+   is invisible, while a named glass pill is captured with its backdrop-filter unclipped by
+   the border radius, flashing square corners. The sidebar is not named either: its top and
+   height differ per page (the home hero sits above it), so a named group slid and resized the
+   glass stack across the swap, which read as stretched glass. */
 
 html.lg-glass-wait::view-transition-group(*),
 html.lg-glass-wait::view-transition-image-pair(*),

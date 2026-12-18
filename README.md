@@ -6,7 +6,7 @@ A modern Liquid Glass WordPress theme powered by [`@tw527e/liquid-glass`](https:
 
 - **Liquid Glass refraction**: automatic engine selection (compositor on Chromium/Firefox, shared WebGL on Safari/mobile, SVG and CSS frosted-glass fallbacks).
 - **iPadOS magnetic pointer**: smooth highlight, lift, hover, and text-beam pointer interactions with automatic `#wpadminbar` and native-control exclusions.
-- **Native View Transitions & Speculation Rules**: replaces legacy jQuery-pjax with cross-document View Transitions (`@view-transition`) and moderate prerendering for guest navigation.
+- **Same-document navigation with View Transitions**: replaces legacy jQuery-pjax. Links to the site's own pages fetch the next page and swap it in with a View Transition, so the wallpaper and glass stay alive and the browser never paints its own background between pages (Vivaldi does, for a few frames, on a full load). Admin, login, feeds, files, other sites and modified clicks load normally; full loads still cross-fade with `@view-transition`.
 - **Seamless migration from Argon**:
   - Options renamed from `argon_*` to `liquid_glass_*` with a one-time non-destructive automatic migrator on theme switch/init.
   - Theme settings import accepts both `liquid_glass_*` and legacy Argon `argon_*` backup JSONs.

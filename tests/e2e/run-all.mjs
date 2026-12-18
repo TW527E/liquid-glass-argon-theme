@@ -15,6 +15,7 @@ const scripts = [
   "tone-device.mjs",
   "shuffle-persist.mjs",
   "broken-image.mjs",
+  "cover-crop.mjs",
   "bg-view-focus.mjs",
   "no-console-errors.mjs",
 ];

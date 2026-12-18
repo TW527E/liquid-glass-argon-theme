@@ -130,22 +130,56 @@ function liquid_glass_track_post_views(): void {
 	if (function_exists('pvc_get_post_views')) {
 		return;
 	}
-	$purpose = ($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ' ' . ($_SERVER['HTTP_PURPOSE'] ?? '');
-	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' || preg_match('/\b(?:prefetch|prerender)\b/i', $purpose)) {
-		return;
-	}
-	$ua = isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : '';
-	if ($ua !== '' && preg_match('/bot|crawl|spider|slurp|mediapartners/i', $ua)) {
+	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' || liquid_glass_is_bot_request()) {
 		return;
 	}
 	$id = get_queried_object_id();
 	if (!$id) {
 		return;
 	}
+	$purpose = ($_SERVER['HTTP_SEC_PURPOSE'] ?? '') . ' ' . ($_SERVER['HTTP_PURPOSE'] ?? '');
+	if (preg_match('/\bprerender\b/i', $purpose)) {
+		// A prerender is not a visit yet. Count it when (if) the reader actually opens it;
+		// otherwise every visit that arrives through a prerendered link would go uncounted.
+		$url = wp_json_encode(add_query_arg(array('action' => 'liquid_glass_view', 'id' => $id), admin_url('admin-ajax.php')));
+		echo "<script>document.prerendering&&document.addEventListener('prerenderingchange',function(){fetch(" . $url . ",{method:'POST',keepalive:true,credentials:'same-origin'}).catch(function(){})},{once:true});</script>\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+		return;
+	}
+	if (preg_match('/\bprefetch\b/i', $purpose)) {
+		return;
+	}
+	liquid_glass_bump_post_views($id);
+}
+add_action('wp_head', 'liquid_glass_track_post_views', 40);
+
+function liquid_glass_is_bot_request(): bool {
+	$ua = isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : '';
+	return $ua !== '' && (bool) preg_match('/bot|crawl|spider|slurp|mediapartners/i', $ua);
+}
+
+function liquid_glass_bump_post_views(int $id): void {
 	$count = (int) get_post_meta($id, 'views', true);
 	update_post_meta($id, 'views', $count + 1);
 }
-add_action('wp_head', 'liquid_glass_track_post_views', 40);
+
+/** Counts a view for a prerendered page once it is actually shown. */
+function liquid_glass_ajax_view(): void {
+	$id = isset($_GET['id']) ? absint($_GET['id']) : 0;
+	if (
+		($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+		|| !$id
+		|| liquid_glass_is_bot_request()
+		|| get_post_status($id) !== 'publish'
+		|| !in_array(get_post_type($id), array('post', 'page', 'shuoshuo'), true)
+		|| post_password_required($id)
+	) {
+		wp_send_json_error(null, 400);
+	}
+	liquid_glass_bump_post_views($id);
+	wp_send_json_success();
+}
+add_action('wp_ajax_nopriv_liquid_glass_view', 'liquid_glass_ajax_view');
+add_action('wp_ajax_liquid_glass_view', 'liquid_glass_ajax_view');
 
 /**
  * Get post thumbnail URL, respecting optional first-image fallback meta/option.

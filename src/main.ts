@@ -3,6 +3,7 @@ import "@tw527e/liquid-glass/components.css";
 import "./theme.css";
 import { createLiquidGlass, type LiquidGlass } from "@tw527e/liquid-glass";
 import { initBackground } from "./background";
+import { initRouter } from "./router";
 import { initFun, launchDrop, type FunConfig } from "./fun";
 import {
   initCodeCopy,
@@ -163,6 +164,17 @@ export function announce(text: string): void {
   }, 60);
 }
 
+let pageListeners: AbortController | null = null;
+let currentTheme: ThemeMode = "auto";
+let isLite = false;
+let shuffleBackground: (() => void) | null = null;
+
+function syncFxMotion(lite: boolean): void {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  document.documentElement.classList.toggle("lg-fx-motion", coarse && !lite);
+}
+
+/** Once per document: the glass instance, the wallpaper, and listeners that outlive a page swap. */
 function initTheme(): void {
   teardownTheme();
 
@@ -171,7 +183,7 @@ function initTheme(): void {
   const { signal } = controller;
   listeners = controller;
 
-  let currentTheme = readSavedTheme();
+  currentTheme = readSavedTheme();
   applyThemeMode(currentTheme, cfg);
 
   try {
@@ -200,6 +212,36 @@ function initTheme(): void {
   });
   window.__liquidGlass = glass;
 
+  shuffleBackground = initBackground(signal);
+
+  isLite = readSavedLite();
+  if (isLite) glass.setLite(true);
+
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key === "Escape" && document.documentElement.classList.contains("is-bg-view")) {
+        setBgView(false);
+      }
+    },
+    { signal },
+  );
+
+  initPage();
+}
+
+/** Everything bound to the page's own elements; run again after a same-document navigation. */
+function initPage(): void {
+  pageListeners?.abort();
+  const controller = new AbortController();
+  const { signal } = controller;
+  pageListeners = controller;
+
+  const cfg = window.LiquidGlassTheme ?? {};
+  const glass = window.__liquidGlass;
+  if (!glass) return;
+  applyThemeMode(currentTheme, cfg);
+
   const heroInner = document.querySelector<HTMLElement>(".lg-hero__inner");
   if (heroInner && !heroInner.classList.contains("lg-glass")) {
     heroInner.classList.add("lg-glass", "lg-glass--clear");
@@ -207,22 +249,11 @@ function initTheme(): void {
     glass.refresh();
   }
 
-  const syncFxMotion = (lite: boolean): void => {
-    const coarse = window.matchMedia("(pointer: coarse)").matches;
-    document.documentElement.classList.toggle("lg-fx-motion", coarse && !lite);
-  };
-
-  const shuffleBackground = initBackground(signal);
   document.querySelectorAll<HTMLButtonElement>("[data-bg-shuffle]").forEach((btn) => {
     btn.hidden = !shuffleBackground;
     btn.addEventListener("click", () => shuffleBackground?.(), { signal });
   });
 
-  // Restore saved Lite preference
-  let isLite = readSavedLite();
-  if (isLite) {
-    glass.setLite(true);
-  }
   syncLiteButtons(isLite);
   syncFxMotion(isLite);
 
@@ -286,16 +317,6 @@ function initTheme(): void {
       { signal },
     );
   });
-
-  document.addEventListener(
-    "keydown",
-    (e) => {
-      if (e.key === "Escape" && document.documentElement.classList.contains("is-bg-view")) {
-        setBgView(false);
-      }
-    },
-    { signal },
-  );
 
   // Back to top
   document.querySelectorAll<HTMLButtonElement>("[data-back-to-top]").forEach((btn) => {
@@ -401,10 +422,17 @@ function saveVoted(set: Set<string>): void {
   }
 }
 
+/** Before a same-document navigation replaces the page. */
+function teardownPage(): void {
+  setBgView(false);
+  pageListeners?.abort();
+  pageListeners = null;
+}
+
 function teardownTheme(): void {
+  teardownPage();
   listeners?.abort();
   listeners = null;
-  setBgView(false);
   window.__liquidGlass?.destroy();
   window.__liquidGlass = undefined;
 }
@@ -414,6 +442,52 @@ if (document.readyState === "loading") {
 } else {
   initTheme();
 }
+
+const GLASS_SELECTOR = ".lg-glass, [data-lg-refract], [data-refract]";
+
+function glassIn(root: HTMLElement): HTMLElement[] {
+  return [root, ...root.querySelectorAll<HTMLElement>(GLASS_SELECTOR)].filter((el) => el.matches(GLASS_SELECTOR));
+}
+
+/** Visible composite glass has its displacement map and wallpaper copies ready. */
+function glassReady(): boolean {
+  for (const layer of document.querySelectorAll<HTMLElement>(".lg-refract--composite")) {
+    const card = layer.parentElement;
+    if (!card) continue;
+    const rect = card.getBoundingClientRect();
+    if (!rect.height || rect.top >= innerHeight || rect.bottom <= 0) continue;
+    if (!card.hasAttribute("data-refract-ready")) return false;
+    for (const img of layer.querySelectorAll("img")) {
+      if (!img.complete || !img.naturalWidth) return false;
+    }
+  }
+  return true;
+}
+
+initRouter({
+  beforeSwap(page) {
+    teardownPage();
+    const glass = window.__liquidGlass;
+    if (glass) for (const el of glassIn(page)) glass.remove(el);
+  },
+  afterSwap(page) {
+    const glass = window.__liquidGlass;
+    if (!glass) return;
+    for (const el of glassIn(page)) glass.add(el);
+    initPage();
+    glass.refresh();
+  },
+  ready() {
+    const deadline = performance.now() + 650;
+    return new Promise((resolve) => {
+      const check = (): void => {
+        if (performance.now() >= deadline || glassReady()) resolve();
+        else requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+  },
+});
 
 window.addEventListener("pagehide", teardownTheme);
 // Restored from the back/forward cache: listeners were aborted on pagehide, so bind everything again.

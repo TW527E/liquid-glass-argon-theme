@@ -68,9 +68,7 @@ $share_title   = is_singular() ? get_the_title() : get_bloginfo('name');
 	</div>
 </footer>
 
-<div class="lg-bg-tools" data-bg-tools hidden>
-	<a class="lg-bg-credit lg-pill lg-glass" data-bg-credit hidden target="_blank" rel="noopener noreferrer"></a>
-</div>
+
 
 <div class="lg-share lg-glass" id="lg-share" popover="auto" role="menu" aria-label="<?php esc_attr_e('Share & Support', 'liquid-glass'); ?>" data-lg-refract data-share-url="<?php echo esc_url((string) $share_url); ?>" data-share-title="<?php echo esc_attr((string) $share_title); ?>">
 	<button type="button" role="menuitem" tabindex="-1" data-share-copy data-lg-cursor="highlight">
@@ -145,6 +143,12 @@ $share_title   = is_singular() ? get_the_title() : get_bloginfo('name');
 		</nav>
 	</dialog>
 <?php endif; ?>
+
+</div><!-- .lg-page -->
+
+<div class="lg-bg-tools" data-bg-tools hidden>
+	<a class="lg-bg-credit lg-pill lg-glass" data-bg-credit hidden target="_blank" rel="noopener noreferrer"></a>
+</div>
 
 <?php wp_footer(); ?>
 </body>

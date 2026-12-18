@@ -28,6 +28,8 @@ $is_article   = is_singular(array('post', 'page'));
 </head>
 <body <?php body_class(); ?>>
 <?php wp_body_open(); ?>
+<?php /* Everything a same-document navigation replaces; the wallpaper (.lg-bg) stays outside. */ ?>
+<div class="lg-page" data-lg-page>
 
 <?php if ($is_article) : ?>
 	<div class="lg-reading-progress" aria-hidden="true">
